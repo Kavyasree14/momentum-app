@@ -1,14 +1,52 @@
 const key = "momentum.productivity.standalone.v1";
 const themeKey = "momentum.theme.dark";
-const categories = ["Fitness", "Python", "AI Learning", "System Design", "Work", "Cooking", "Personal Growth"];
+const defaultCategories = ["Water", "Workout", "AI", "System Design", "Python", "Work", "Completion Tasks", "Sleep"];
 const priorities = ["Low", "Medium", "High"];
 const moods = ["calm", "focused", "energized", "tired", "stressed"];
+const dailyChecklistTemplates = [
+  { templateId: "daily-workout", title: "Workout", category: "Workout", priority: "Medium", durationMinutes: 35 },
+  { templateId: "daily-python", title: "Python practice", category: "Python", priority: "High", durationMinutes: 45 },
+  { templateId: "daily-ai", title: "AI learning block", category: "AI", priority: "High", durationMinutes: 45 },
+  { templateId: "daily-system-design", title: "System design practice", category: "System Design", priority: "Medium", durationMinutes: 30 },
+  { templateId: "daily-cooking", title: "Cooking or meal prep", category: "Completion Tasks", priority: "Medium", durationMinutes: 40 },
+  { templateId: "daily-reading", title: "Reading", category: "Completion Tasks", priority: "Low", durationMinutes: 20 },
+  { templateId: "daily-sleep", title: "Sleep before 10:30", category: "Sleep", priority: "High", durationMinutes: 10 },
+];
+const defaultRoutines = [
+  { id: "routine-wake", label: "Wake up", time: "7:00", durationMinutes: 15, category: "Sleep", recurring: true, completions: [], notes: {} },
+  { id: "routine-morning-workout", label: "Home workout / stretch / walk", time: "7:15-7:35", durationMinutes: 20, category: "Workout", recurring: true, completions: [], notes: {} },
+  { id: "routine-get-ready", label: "Bath + get ready", time: "7:35-8:05", durationMinutes: 30, category: "Completion Tasks", recurring: true, completions: [], notes: {} },
+  { id: "routine-breakfast", label: "Breakfast", time: "8:05-8:25", durationMinutes: 20, category: "Completion Tasks", recurring: true, completions: [], notes: {} },
+  { id: "routine-python-sprint", label: "Python sprint", time: "8:25-8:50", durationMinutes: 25, category: "Python", recurring: true, completions: [], notes: {} },
+  { id: "routine-work", label: "Work", time: "9:00-5:00", durationMinutes: 480, category: "Work", recurring: true, completions: [], notes: {} },
+  { id: "routine-relax", label: "Relax / reset", time: "5:30-6:00", durationMinutes: 30, category: "Completion Tasks", recurring: true, completions: [], notes: {} },
+  { id: "routine-evening-workout", label: "Gym / workout / walk", time: "6:00-7:00", durationMinutes: 60, category: "Workout", recurring: true, completions: [], notes: {} },
+  { id: "routine-evening-bath", label: "Bath", time: "7:00-7:30", durationMinutes: 30, category: "Completion Tasks", recurring: true, completions: [], notes: {} },
+  { id: "routine-dinner", label: "Cook + dinner", time: "7:30-8:15", durationMinutes: 45, category: "Completion Tasks", recurring: true, completions: [], notes: {} },
+  { id: "routine-deep-learning", label: "Deep learning / project", time: "8:15-9:30", durationMinutes: 75, category: "AI", recurring: true, completions: [], notes: {} },
+  { id: "routine-wind-down", label: "Wind down", time: "9:30-10:00", durationMinutes: 30, category: "Completion Tasks", recurring: true, completions: [], notes: {} },
+  { id: "routine-sleep", label: "Sleep", time: "10:30", durationMinutes: 480, category: "Sleep", recurring: true, completions: [], notes: {} },
+];
+const demoTaskIds = new Set(["task-1", "task-2", "task-3", "task-4", "task-5"]);
+const demoHabitIds = new Set(["habit-1", "habit-2", "habit-3", "habit-4", "habit-5", "habit-6"]);
 
 const todayKey = () => new Date().toISOString().slice(0, 10);
 const dateKey = (date) => date.toISOString().slice(0, 10);
+const dateFromKey = (day) => new Date(`${day}T12:00:00`);
 const daysAgo = (days) => {
   const date = new Date();
   date.setDate(date.getDate() - days);
+  return dateKey(date);
+};
+const daysBefore = (day, count) => {
+  const date = dateFromKey(day);
+  date.setDate(date.getDate() - count);
+  return dateKey(date);
+};
+const shiftMonth = (day, offset) => {
+  const date = dateFromKey(day);
+  date.setDate(1);
+  date.setMonth(date.getMonth() + offset);
   return dateKey(date);
 };
 const uid = () => `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -18,46 +56,88 @@ const categoryClass = (category) => category.replace(/\s+/g, "-");
 
 const completionRate = (tasks) => (tasks.length ? Math.round((tasks.filter((task) => task.completed).length / tasks.length) * 100) : 0);
 const tasksForDate = (tasks, day) => tasks.filter((task) => task.date === day).sort((a, b) => a.order - b.order);
-const habitStreak = (habit) => {
+const formatDuration = (minutes) => {
+  if (minutes < 60) return `${minutes} mins`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} hr ${rest} mins` : `${hours} hr`;
+};
+const dailyTemplateTasksForDate = (tasks, day) =>
+  tasksForDate(tasks, day).filter((task) => dailyChecklistTemplates.some((template) => template.templateId === task.templateId));
+const dailyTemplateCompletion = (tasks, day) => dailyTemplateTasksForDate(tasks, day).filter((task) => task.completed).length;
+const templateStreak = (tasks, templateId, endDay) => {
   let streak = 0;
   for (let index = 0; index < 365; index += 1) {
-    if (!habit.completions.includes(daysAgo(index))) break;
+    const day = daysBefore(endDay, index);
+    const task = tasks.find((item) => item.date === day && item.templateId === templateId);
+    if (!task?.completed) break;
     streak += 1;
   }
   return streak;
 };
-const habitDone = (habit, day = state.selectedDate) => habit.completions.includes(day);
-
-const rolling = (skipEvery) => Array.from({ length: 35 }, (_, index) => daysAgo(index)).filter((_, index) => index % skipEvery !== 0);
+const templateDone = (templateId, day = state.selectedDate) =>
+  state.tasks.some((task) => task.date === day && task.templateId === templateId && task.completed);
+const routineDone = (routine, day = state.selectedDate) => (routine.completions || []).includes(day);
+const routineStreak = (routine, endDay) => {
+  let streak = 0;
+  for (let index = 0; index < 365; index += 1) {
+    const day = daysBefore(endDay, index);
+    if (!routineDone(routine, day)) break;
+    streak += 1;
+  }
+  return streak;
+};
+const routineCompletion = (routines, day) => routines.filter((routine) => routineDone(routine, day)).length;
+const waterGoalForState = (data = state) => data.healthSettings?.waterGoalMl || 2000;
+const waterAmountForDate = (day, data = state) => (data.waterLogs || []).find((item) => item.date === day)?.amountMl || 0;
+const healthLogForDate = (day, data = state) =>
+  (data.healthLogs || []).find((item) => item.date === day) || { date: day, weight: "", workoutDone: false };
+const waterStreak = (endDay) => {
+  let streak = 0;
+  for (let index = 0; index < 365; index += 1) {
+    const day = daysBefore(endDay, index);
+    if (waterAmountForDate(day) < waterGoalForState()) break;
+    streak += 1;
+  }
+  return streak;
+};
+const healthWorkoutStreak = (endDay) => {
+  let streak = 0;
+  for (let index = 0; index < 365; index += 1) {
+    if (!healthLogForDate(daysBefore(endDay, index)).workoutDone) break;
+    streak += 1;
+  }
+  return streak;
+};
+const learningLogForDate = (day, data = state) =>
+  (data.learningLogs || []).find((item) => item.date === day) || { date: day, python: "", systemDesign: "", ai: "", notes: "" };
+const learningFieldStreak = (field, endDay) => {
+  let streak = 0;
+  for (let index = 0; index < 365; index += 1) {
+    if (!String(learningLogForDate(daysBefore(endDay, index))[field] || "").trim()) break;
+    streak += 1;
+  }
+  return streak;
+};
 
 const initialState = {
   selectedDate: todayKey(),
-  tasks: [
-    { id: "task-1", title: "Python practice: list comprehensions and file IO", category: "Python", priority: "High", durationMinutes: 45, completed: false, date: todayKey(), order: 1 },
-    { id: "task-2", title: "Workout: strength circuit", category: "Fitness", priority: "Medium", durationMinutes: 35, completed: true, date: todayKey(), order: 2 },
-    { id: "task-3", title: "Read system design chapter on caching", category: "System Design", priority: "Medium", durationMinutes: 30, completed: false, date: todayKey(), order: 3 },
-    { id: "task-4", title: "Prep dinner and tomorrow's lunch", category: "Cooking", priority: "Low", durationMinutes: 40, completed: false, date: todayKey(), order: 4 },
-    { id: "task-5", title: "Weekly AI notes review", category: "AI Learning", priority: "High", durationMinutes: 50, completed: true, date: daysAgo(1), order: 1 },
-  ],
+  categories: defaultCategories,
+  tasks: [],
   habits: [
-    { id: "habit-1", title: "Workout", icon: "A", targetPerWeek: 5, completions: rolling(4) },
-    { id: "habit-2", title: "Python practice", icon: "C", targetPerWeek: 6, completions: rolling(5) },
-    { id: "habit-3", title: "Sleep before 10:30", icon: "M", targetPerWeek: 5, completions: rolling(3) },
-    { id: "habit-4", title: "Drink water", icon: "D", targetPerWeek: 7, completions: rolling(6) },
-    { id: "habit-5", title: "Reading", icon: "B", targetPerWeek: 5, completions: rolling(4) },
-    { id: "habit-6", title: "Meditation", icon: "S", targetPerWeek: 4, completions: rolling(5) },
+    { id: "habit-1", title: "Workout", icon: "A", targetPerWeek: 5, completions: [] },
+    { id: "habit-2", title: "Python practice", icon: "C", targetPerWeek: 6, completions: [] },
+    { id: "habit-3", title: "Sleep before 10:30", icon: "M", targetPerWeek: 5, completions: [] },
+    { id: "habit-4", title: "Drink water", icon: "D", targetPerWeek: 7, completions: [] },
+    { id: "habit-5", title: "Reading", icon: "B", targetPerWeek: 5, completions: [] },
+    { id: "habit-6", title: "Meditation", icon: "S", targetPerWeek: 4, completions: [] },
   ],
-  routines: [
-    { id: "routine-1", label: "Wake up", time: "06:30", durationMinutes: 20, category: "Routine", recurring: true },
-    { id: "routine-2", label: "Workout", time: "07:00", durationMinutes: 45, category: "Fitness", recurring: true },
-    { id: "routine-3", label: "Bath and get ready", time: "07:55", durationMinutes: 35, category: "Routine", recurring: true },
-    { id: "routine-4", label: "Deep work", time: "09:00", durationMinutes: 180, category: "Work", recurring: true },
-    { id: "routine-5", label: "Cooking reset", time: "17:45", durationMinutes: 45, category: "Cooking", recurring: true },
-    { id: "routine-6", label: "Learning block", time: "19:00", durationMinutes: 75, category: "AI Learning", recurring: true },
-    { id: "routine-7", label: "Wind down", time: "21:30", durationMinutes: 45, category: "Personal Growth", recurring: true },
-    { id: "routine-8", label: "Sleep", time: "22:30", durationMinutes: 480, category: "Routine", recurring: true },
-  ],
+  routines: defaultRoutines,
   journals: [{ date: todayKey(), text: "Set one clear win for the day, then protect the focus block.", mood: "focused" }],
+  learningLogs: [],
+  waterLogs: [],
+  healthLogs: [],
+  healthSettings: { waterGoalMl: 2000 },
   pomodoroSeconds: 25 * 60,
 };
 
@@ -68,13 +148,90 @@ let pomodoroTimer = null;
 let confettiArmed = false;
 let journalCaretState = null;
 let journalSaveTimer = null;
+let waterReminderEnabled = false;
+let waterReminderTimer = null;
+let waterAudioContext = null;
 
 function loadState() {
   try {
-    return JSON.parse(localStorage.getItem(key)) || initialState;
+    return normalizeState(JSON.parse(localStorage.getItem(key)) || initialState);
   } catch {
-    return initialState;
+    return normalizeState(initialState);
   }
+}
+
+function normalizeState(data) {
+  const categories = data.categoryV3 ? data.categories || defaultCategories : defaultCategories;
+  const selectedDate = data.selectedDate || todayKey();
+  const previousRoutines = data.routines || [];
+  const routines = data.timelineV3
+    ? previousRoutines.map((routine) => ({ ...routine, completions: routine.completions || [], notes: routine.notes || {} }))
+    : defaultRoutines.map((routine) => {
+        const oldRoutine = previousRoutines.find((item) => item.id === routine.id || item.label?.toLowerCase() === routine.label.toLowerCase());
+        return {
+          ...routine,
+          completions: oldRoutine?.completions || [],
+          notes: oldRoutine?.notes || {},
+        };
+      });
+  const mapCategory = (category) =>
+    ({
+      Fitness: "Workout",
+      "AI Learning": "AI",
+      Cooking: "Completion Tasks",
+      "Personal Growth": "Completion Tasks",
+      Routine: "Completion Tasks",
+    })[category] || category;
+  const base = {
+    ...initialState,
+    ...data,
+    selectedDate,
+    categories,
+    categoryV3: true,
+    routines: routines.map((routine) => ({ ...routine, category: mapCategory(routine.category) })),
+    tasks: (data.tasks || initialState.tasks).map((task) => ({ ...task, category: mapCategory(task.category) })),
+    timelineV2: true,
+    timelineV3: true,
+    learningLogs: data.learningLogs || [],
+    waterLogs: data.waterLogs || [],
+    healthLogs: data.healthLogs || [],
+    healthSettings: { waterGoalMl: data.healthSettings?.waterGoalMl || 2000 },
+  };
+  const cleaned = base.cleanedDemoData
+    ? base
+    : {
+        ...base,
+        cleanedDemoData: true,
+        tasks: (base.tasks || []).filter((task) => !demoTaskIds.has(task.id)),
+        habits: (base.habits || initialState.habits).map((habit) =>
+          demoHabitIds.has(habit.id) ? { ...habit, completions: [] } : habit,
+        ),
+      };
+  return ensureDailyTasksForDate(cleaned, selectedDate);
+}
+
+function ensureDailyTasksForDate(data, day) {
+  const existingForDay = tasksForDate(data.tasks || [], day);
+  const nextTasks = [...(data.tasks || [])];
+  dailyChecklistTemplates.forEach((template, index) => {
+    const alreadyExists = existingForDay.some(
+      (task) => task.templateId === template.templateId || task.title.toLowerCase() === template.title.toLowerCase(),
+    );
+    if (!alreadyExists) {
+      nextTasks.push({
+        id: `${template.templateId}-${day}`,
+        templateId: template.templateId,
+        title: template.title,
+        category: template.category,
+        priority: template.priority,
+        durationMinutes: template.durationMinutes,
+        completed: false,
+        date: day,
+        order: existingForDay.length + index + 1,
+      });
+    }
+  });
+  return { ...data, tasks: nextTasks };
 }
 
 function save() {
@@ -121,10 +278,11 @@ function renderRing(value) {
 function renderDashboard(dayTasks) {
   const progress = completionRate(dayTasks);
   const completed = dayTasks.filter((task) => task.completed).length;
-  const habitToday = state.habits.filter((habit) => habitDone(habit)).length;
-  const habitScore = Math.round((habitToday / state.habits.length) * 100);
+  const habitToday = routineCompletion(state.routines, state.selectedDate);
+  const habitScore = Math.round((habitToday / state.routines.length) * 100);
   const score = Math.round(progress * 0.62 + habitScore * 0.38);
-  const topStreak = Math.max(...state.habits.map(habitStreak), 0);
+  const topStreak = Math.max(...state.routines.map((routine) => routineStreak(routine, state.selectedDate)), 0);
+  const selectedIsToday = state.selectedDate === todayKey();
 
   return `
     <section id="dashboard" class="grid-2">
@@ -139,16 +297,26 @@ function renderDashboard(dayTasks) {
         <div class="grid-4" style="margin-top:24px">
           ${metricCard("Completed", `${completed}/${dayTasks.length}`)}
           ${metricCard("Top streak", `${topStreak} days`)}
-          ${metricCard("Habits today", `${habitToday}/${state.habits.length}`)}
+          ${metricCard("Timeline done", `${habitToday}/${state.routines.length}`)}
           ${metricCard("Score", `${score}/100`)}
         </div>
       </div>
       <div class="panel section">
         <div class="section-head">
-          <div><h3 class="section-title">Habit Streaks</h3><p class="muted">Live streaks</p></div>
-          <span class="chip">Today</span>
+          <div><h3 class="section-title">Streaks</h3><p class="muted">Health and skill set streaks tracked separately.</p></div>
+          <span class="chip">${selectedIsToday ? "Today" : formatDate(state.selectedDate, { month: "short", day: "numeric" })}</span>
         </div>
-        ${state.habits.slice(0, 5).map((habit) => progressLine(habit.title, `${habitStreak(habit)} days`, Math.min(habitStreak(habit) * 10, 100))).join("")}
+        <div class="streak-group">
+          <h4>Health streaks</h4>
+          ${progressLine("Water goal", `${waterStreak(state.selectedDate)} days`, Math.min(waterStreak(state.selectedDate) * 10, 100))}
+          ${progressLine("Workout", `${healthWorkoutStreak(state.selectedDate)} days`, Math.min(healthWorkoutStreak(state.selectedDate) * 10, 100))}
+        </div>
+        <div class="streak-group">
+          <h4>Skill set streaks</h4>
+          ${progressLine("Python", `${learningFieldStreak("python", state.selectedDate)} days`, Math.min(learningFieldStreak("python", state.selectedDate) * 10, 100))}
+          ${progressLine("System design", `${learningFieldStreak("systemDesign", state.selectedDate)} days`, Math.min(learningFieldStreak("systemDesign", state.selectedDate) * 10, 100))}
+          ${progressLine("AI", `${learningFieldStreak("ai", state.selectedDate)} days`, Math.min(learningFieldStreak("ai", state.selectedDate) * 10, 100))}
+        </div>
       </div>
     </section>
   `;
@@ -167,27 +335,6 @@ function progressLine(label, value, width) {
   `;
 }
 
-function renderPlanner() {
-  return `
-    <section class="panel section">
-      <div class="section-head">
-        <div><h3 class="section-title">Smart Daily Planner</h3><p class="muted">Customize the preloaded rhythm for the day.</p></div>
-        <span class="chip">Recurring</span>
-      </div>
-      <div class="routine-grid">
-        ${state.routines.map((routine) => `
-          <div class="routine-card">
-            <input class="field" value="${escapeHtml(routine.time)}" data-routine-time="${routine.id}" style="width:108px">
-            <span class="chip" style="float:right">${routine.durationMinutes}m</span>
-            <input class="field" value="${escapeHtml(routine.label)}" data-routine-label="${routine.id}" style="width:100%;margin-top:12px">
-            ${routine.category !== "Routine" ? `<span class="cat ${categoryClass(routine.category)}" style="margin-top:10px">${routine.category}</span>` : ""}
-          </div>
-        `).join("")}
-      </div>
-    </section>
-  `;
-}
-
 function renderTasks(dayTasks) {
   return `
     <section id="tasks" class="panel section">
@@ -197,21 +344,35 @@ function renderTasks(dayTasks) {
       </div>
       <form id="task-form" class="task-form">
         <input class="field" name="title" placeholder="Add a focused task" required>
-        <select class="select" name="category">${categories.map((category) => `<option>${category}</option>`).join("")}</select>
+        <select class="select" name="category">${state.categories.map((category) => `<option>${escapeHtml(category)}</option>`).join("")}</select>
         <select class="select" name="priority">${priorities.map((priority) => `<option>${priority}</option>`).join("")}</select>
-        <input class="field" type="number" min="5" step="5" name="duration" value="30">
+        <input class="field" type="number" min="1" step="any" name="duration" value="30" aria-label="Estimated duration in minutes">
         <button class="primary" type="submit">Add</button>
       </form>
+      <form id="category-form" class="category-form">
+        <span class="category-label">Categories</span>
+        <input class="field" name="categoryName" placeholder="Add a new category">
+        <button class="secondary" type="submit">Add category</button>
+        <div class="category-chips">
+          ${state.categories.map((category) => `
+            <span class="category-pill">
+              ${escapeHtml(category)}
+              <button type="button" data-remove-category="${escapeHtml(category)}" title="Remove ${escapeHtml(category)}">×</button>
+            </span>
+          `).join("")}
+        </div>
+      </form>
       <div class="task-list">
-        ${dayTasks.map((task) => `
+        ${dayTasks.map((task, index) => `
           <article class="task-card" draggable="true" data-task="${task.id}">
+            <span class="task-number">${index + 1}</span>
             <button class="check ${task.completed ? "done" : ""}" data-toggle-task="${task.id}">✓</button>
             <div>
               <div class="task-title ${task.completed ? "done" : ""}" contenteditable="true" data-edit-title="${task.id}">${escapeHtml(task.title)}</div>
               <div class="tag-row">
                 <span class="cat ${categoryClass(task.category)}">${task.category}</span>
                 <span class="chip">${task.priority}</span>
-                <span class="chip">${task.durationMinutes}m</span>
+                <span class="chip">${formatDuration(task.durationMinutes)}</span>
               </div>
             </div>
             <div class="task-actions">
@@ -224,38 +385,16 @@ function renderTasks(dayTasks) {
   `;
 }
 
-function renderHabits() {
-  const heatDays = Array.from({ length: 28 }, (_, index) => daysAgo(27 - index));
-  return `
-    <section id="habits" class="panel section">
-      <div class="section-head">
-        <div><h3 class="section-title">Habit Tracker</h3><p class="muted">Weekly consistency, monthly signal.</p></div>
-        <span class="chip">${state.habits.filter((habit) => habitDone(habit)).length} done today</span>
-      </div>
-      <div class="habit-grid">
-        ${state.habits.map((habit) => `
-          <button class="habit-card" data-toggle-habit="${habit.id}">
-            <div class="habit-top">
-              <div><b>${escapeHtml(habit.title)}</b><p class="muted">${habitStreak(habit)} day streak</p></div>
-              <span class="chip">${Math.round((heatDays.filter((day) => habit.completions.includes(day)).length / heatDays.length) * 100)}%</span>
-            </div>
-            <div class="heatmap">
-              ${heatDays.map((day) => `<span class="heat ${habit.completions.includes(day) ? "done" : ""}" title="${day}"></span>`).join("")}
-            </div>
-          </button>
-        `).join("")}
-      </div>
-    </section>
-  `;
-}
-
 function renderCalendar() {
-  const selectedTasks = tasksForDate(state.tasks, state.selectedDate);
   return `
     <section id="calendar" class="calendar-wrap">
       <div class="panel section">
         <div class="section-head">
-          <h3 class="section-title">${formatDate(state.selectedDate, { month: "long", year: "numeric" })}</h3>
+          <div class="calendar-title-row">
+            <button class="icon-button" type="button" data-month-shift="-1" aria-label="Previous month" title="Previous month">‹</button>
+            <h3 class="section-title">${formatDate(state.selectedDate, { month: "long", year: "numeric" })}</h3>
+            <button class="icon-button" type="button" data-month-shift="1" aria-label="Next month" title="Next month">›</button>
+          </div>
           <span class="chip">Monthly view</span>
         </div>
         <div class="calendar-grid" style="margin-bottom:8px">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => `<div class="weekday">${day}</div>`).join("")}</div>
@@ -276,29 +415,37 @@ function renderCalendar() {
         <div class="section-head"><div><h3 class="section-title">Daily Timeline</h3><p class="muted">${formatDate(state.selectedDate)}</p></div></div>
         <div class="timeline">
           ${state.routines.map((routine) => `
-            <div class="routine-card">
-              <b>${routine.time}</b><span class="chip" style="float:right">${routine.durationMinutes}m</span>
-              <p>${escapeHtml(routine.label)}</p>
-              ${routine.category !== "Routine" ? `<span class="cat ${categoryClass(routine.category)}">${routine.category}</span>` : ""}
+            <div class="routine-card ${routineDone(routine) ? "done" : ""}">
+              <button class="check routine-check ${routineDone(routine) ? "done" : ""}" data-toggle-routine="${routine.id}" title="Mark ${escapeHtml(routine.label)} done">✓</button>
+              <div>
+                <div class="routine-edit-row">
+                  <input class="routine-time-input" data-routine-field="${routine.id}:time" value="${escapeHtml(routine.time)}" aria-label="Routine time">
+                  <input class="routine-label-input" data-routine-field="${routine.id}:label" value="${escapeHtml(routine.label)}" aria-label="Routine description">
+                </div>
+                <div class="tag-row">
+                  <span class="chip">${formatDuration(routine.durationMinutes)}</span>
+                  ${routine.category !== "Routine" ? `<span class="cat ${categoryClass(routine.category)}">${routine.category}</span>` : ""}
+                </div>
+              </div>
             </div>
           `).join("")}
         </div>
-        <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-        <h4>Completed tasks</h4>
-        ${selectedTasks.filter((task) => task.completed).map((task) => `<p class="muted">✓ ${escapeHtml(task.title)}</p>`).join("") || `<p class="muted">Nothing completed on this date yet.</p>`}
       </div>
     </section>
   `;
 }
 
 function renderAssistant(dayTasks) {
-  const missed = state.habits.filter((habit) => !habitDone(habit)).map((habit) => habit.title);
+  const missed = state.routines.filter((routine) => !routineDone(routine)).map((routine) => routine.label);
   const highOpen = dayTasks.filter((task) => task.priority === "High" && !task.completed);
-  const strongest = state.habits.reduce((best, habit) => (habitStreak(habit) > habitStreak(best) ? habit : best), state.habits[0]);
+  const strongest = state.routines.reduce((best, routine) =>
+    routineStreak(routine, state.selectedDate) > routineStreak(best, state.selectedDate) ? routine : best,
+  state.routines[0]);
+  const strongestStreak = routineStreak(strongest, state.selectedDate);
   const insights = [
     ["Daily summary", missed.length ? `Missed habits: ${missed.slice(0, 3).join(", ")}. Pick the smallest version of one before bed.` : "All habits are checked today. Keep the evening light and protect the streak."],
     ["Focus recommendation", highOpen.length ? `Start with "${highOpen[0].title}" while attention is highest.` : "Your high-priority lane is clear. Use the next block for learning depth."],
-    ["Weekly insight", `${strongest.title} is carrying the week with a ${habitStreak(strongest)}-day streak.`],
+    ["Weekly insight", `${strongest.title} is carrying the week with a ${strongestStreak}-day streak.`],
     ["Motivation", `Today's task completion is ${completionRate(dayTasks)}%. A ten-minute reset can turn pending into progress.`],
   ];
   return `
@@ -309,43 +456,6 @@ function renderAssistant(dayTasks) {
       </div>
       <div class="insight-grid">
         ${insights.map(([title, body]) => `<div class="card"><b>${title}</b><p class="muted">${escapeHtml(body)}</p></div>`).join("")}
-      </div>
-    </section>
-  `;
-}
-
-function renderAnalytics() {
-  const week = Array.from({ length: 7 }, (_, index) => daysAgo(6 - index));
-  const learningHours = state.tasks
-    .filter((task) => task.completed && ["Python", "AI Learning", "System Design"].includes(task.category))
-    .reduce((sum, task) => sum + task.durationMinutes, 0) / 60;
-  const workout = state.habits.find((habit) => habit.title.toLowerCase().includes("workout"));
-  return `
-    <section id="analytics" class="panel section">
-      <div class="section-head"><div><h3 class="section-title">Analytics Dashboard</h3><p class="muted">Consistency, learning, and recovery signals.</p></div></div>
-      <div class="metric-grid">
-        ${metricCard("Weekly consistency", `${Math.round(week.reduce((sum, day) => sum + completionRate(tasksForDate(state.tasks, day)), 0) / 7)}%`)}
-        ${metricCard("Total streaks", `${state.habits.reduce((sum, habit) => sum + habitStreak(habit), 0)}`)}
-        ${metricCard("Learning hours", `${learningHours.toFixed(1)}h`)}
-        ${metricCard("Workout frequency", `${workout ? workout.completions.filter((day) => week.includes(day)).length : 0}/7`)}
-      </div>
-      <div class="grid-2" style="margin-top:16px">
-        <div class="card">
-          <b>Productivity trend</b>
-          <div class="chart">
-            ${week.map((day) => {
-              const value = completionRate(tasksForDate(state.tasks, day));
-              return `<div class="bar-wrap"><div class="bar" style="height:${Math.max(value, 8)}%"></div><small class="muted">${day.slice(5)}</small></div>`;
-            }).join("")}
-          </div>
-        </div>
-        <div class="card">
-          <b>Category completion</b>
-          ${categories.map((category) => {
-            const value = completionRate(state.tasks.filter((task) => task.category === category));
-            return progressLine(category, `${value}%`, value);
-          }).join("")}
-        </div>
       </div>
     </section>
   `;
@@ -388,6 +498,123 @@ function renderJournal() {
   `;
 }
 
+function renderLearningLog() {
+  const log = state.learningLogs.find((item) => item.date === state.selectedDate) || {
+    date: state.selectedDate,
+    python: "",
+    systemDesign: "",
+    ai: "",
+    notes: "",
+  };
+
+  return `
+    <section id="skill-development" class="panel section">
+      <div class="section-head">
+        <div>
+          <h3 class="section-title">Skill Set Development</h3>
+          <p class="muted">Track concepts learned for ${formatDate(state.selectedDate)}.</p>
+        </div>
+        <span class="chip">Concepts</span>
+      </div>
+      <div class="learning-grid">
+        <label class="learning-card">
+          <span>Python concepts</span>
+          <textarea data-learning-field="python" placeholder="Lists, dictionaries, OOP, decorators...">${escapeHtml(log.python)}</textarea>
+        </label>
+        <label class="learning-card">
+          <span>System design concepts</span>
+          <textarea data-learning-field="systemDesign" placeholder="Caching, load balancers, queues, sharding...">${escapeHtml(log.systemDesign)}</textarea>
+        </label>
+        <label class="learning-card">
+          <span>AI concepts</span>
+          <textarea data-learning-field="ai" placeholder="Transformers, embeddings, RAG, agents...">${escapeHtml(log.ai)}</textarea>
+        </label>
+        <label class="learning-card">
+          <span>Review notes</span>
+          <textarea data-learning-field="notes" placeholder="What clicked? What needs revision tomorrow?">${escapeHtml(log.notes)}</textarea>
+        </label>
+      </div>
+    </section>
+  `;
+}
+
+function renderHealth() {
+  const waterGoalMl = waterGoalForState();
+  const waterLog = state.waterLogs.find((item) => item.date === state.selectedDate) || { date: state.selectedDate, amountMl: 0 };
+  const healthLog = healthLogForDate(state.selectedDate);
+  const waterPercent = Math.min(100, Math.round((waterLog.amountMl / waterGoalMl) * 100));
+  const remainingMl = Math.max(0, waterGoalMl - waterLog.amountMl);
+
+  return `
+    <section id="health-section" class="panel section">
+      <div class="section-head">
+        <div>
+          <h3 class="section-title">Health</h3>
+          <p class="muted">Water, energy, and recovery for ${formatDate(state.selectedDate)}.</p>
+        </div>
+        <span class="chip">${(waterLog.amountMl / 1000).toFixed(2)}L / ${(waterGoalMl / 1000).toFixed(1)}L</span>
+      </div>
+      <div class="health-grid">
+        <div class="water-card">
+          <div class="water-glass" aria-label="Water glass filled ${waterPercent}%">
+            <div class="water-fill" style="height:${waterPercent}%"></div>
+            <div class="water-shine"></div>
+          </div>
+          <div class="water-info">
+            <h4>Water Tracker</h4>
+            <p class="muted">${remainingMl === 0 ? "Goal reached. Nice hydration." : `${remainingMl} ml left to reach ${(waterGoalMl / 1000).toFixed(1)} liters.`}</p>
+            <div class="water-progress">
+              <div style="width:${waterPercent}%"></div>
+            </div>
+            <label class="mini-field">
+              <span>Daily water goal (ml)</span>
+              <input class="field" type="number" min="1" step="any" data-water-goal value="${waterGoalMl}">
+            </label>
+            <form id="water-form" class="water-form">
+              <input class="field" type="number" min="1" step="any" name="waterAmount" value="250" aria-label="Water amount in ml">
+              <button class="primary" type="submit">Add ml</button>
+              <button class="secondary" type="button" data-water-reset>Reset</button>
+            </form>
+            <div class="water-actions">
+              <button class="secondary" type="button" data-water-quick="250">+250 ml</button>
+              <button class="secondary" type="button" data-water-quick="500">+500 ml</button>
+              <button class="secondary" type="button" data-water-reminder>${waterReminderEnabled ? "Reminder on" : "Enable hourly sound"}</button>
+            </div>
+            <p class="muted water-note">Reminder sound plays hourly while this app is open during daytime.</p>
+          </div>
+        </div>
+        <div class="fitness-card">
+          <div>
+            <h4>Physical Health</h4>
+            <p class="muted">Track workout consistency and current weight.</p>
+          </div>
+          <button class="health-check ${healthLog.workoutDone ? "done" : ""}" type="button" data-health-workout>
+            ${healthLog.workoutDone ? "Workout done" : "Mark workout done"}
+          </button>
+          <label class="mini-field">
+            <span>Weight</span>
+            <input class="field" type="number" min="1" step="any" data-weight value="${escapeHtml(healthLog.weight)}" placeholder="kg or lb">
+          </label>
+          <div class="streak-mini">
+            <span>Workout streak</span>
+            <b>${healthWorkoutStreak(state.selectedDate)} days</b>
+          </div>
+        </div>
+        <div class="fitness-card">
+          <div>
+            <h4>Mental Health</h4>
+            <p class="muted">Use the daily timeline reset/wind-down rows plus journal mood to support recovery.</p>
+          </div>
+          <div class="streak-mini">
+            <span>Water streak</span>
+            <b>${waterStreak(state.selectedDate)} days</b>
+          </div>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 function render() {
   const focusedJournal = document.activeElement?.id === "journal" ? document.getElementById("journal") : null;
   const journalFocusState = focusedJournal
@@ -415,10 +642,10 @@ function render() {
           ${[
             ["dashboard", "Dashboard"],
             ["tasks", "Tasks"],
-            ["habits", "Habits"],
             ["calendar", "Calendar"],
             ["assistant", "Assistant"],
-            ["analytics", "Analytics"],
+            ["health-section", "Health"],
+            ["skill-development", "Skills"],
             ["pomodoro", "Pomodoro"],
             ["journal-section", "Journal"],
           ].map(([id, label]) => `<button class="${active === id ? "active" : ""}" data-nav="${id}"><b>${label[0]}</b><span>${label}</span></button>`).join("")}
@@ -431,12 +658,11 @@ function render() {
           <input class="date-input" type="date" value="${state.selectedDate}" id="selected-date">
         </header>
         ${renderDashboard(dayTasks)}
-        ${renderPlanner()}
         ${renderTasks(dayTasks)}
-        ${renderHabits()}
         ${renderCalendar()}
         ${renderAssistant(dayTasks)}
-        ${renderAnalytics()}
+        ${renderHealth()}
+        ${renderLearningLog()}
         ${renderPomodoro()}
         ${renderJournal()}
       </main>
@@ -469,7 +695,9 @@ function bindEvents() {
     render();
   });
 
-  document.getElementById("selected-date").addEventListener("change", (event) => setState((current) => ({ ...current, selectedDate: event.target.value })));
+  document.getElementById("selected-date").addEventListener("change", (event) =>
+    setState((current) => ensureDailyTasksForDate({ ...current, selectedDate: event.target.value }, event.target.value)),
+  );
   document.querySelector("[data-fab]").addEventListener("click", () => document.getElementById("tasks").scrollIntoView({ behavior: "smooth" }));
 
   document.getElementById("task-form").addEventListener("submit", (event) => {
@@ -490,6 +718,19 @@ function bindEvents() {
       }],
     }));
   });
+  document.getElementById("category-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    const categoryName = String(form.get("categoryName")).trim();
+    if (!categoryName) return;
+    setState((current) => {
+      const exists = current.categories.some((category) => category.toLowerCase() === categoryName.toLowerCase());
+      return exists ? current : { ...current, categories: [...current.categories, categoryName] };
+    });
+  });
+  document.querySelectorAll("[data-remove-category]").forEach((button) => {
+    button.addEventListener("click", () => removeCategory(button.dataset.removeCategory));
+  });
 
   document.querySelectorAll("[data-toggle-task]").forEach((button) => {
     button.addEventListener("click", () => updateTask(button.dataset.toggleTask, (task) => ({ ...task, completed: !task.completed })));
@@ -508,29 +749,25 @@ function bindEvents() {
     card.addEventListener("drop", () => reorderTasks(dragged, card.dataset.task));
   });
 
-  document.querySelectorAll("[data-toggle-habit]").forEach((button) => {
+  document.querySelectorAll("[data-select-date]").forEach((button) => {
+    button.addEventListener("click", () =>
+      setState((current) => ensureDailyTasksForDate({ ...current, selectedDate: button.dataset.selectDate }, button.dataset.selectDate)),
+    );
+  });
+  document.querySelectorAll("[data-month-shift]").forEach((button) => {
     button.addEventListener("click", () => {
-      const id = button.dataset.toggleHabit;
-      setState((current) => ({
-        ...current,
-        habits: current.habits.map((habit) => {
-          if (habit.id !== id) return habit;
-          const exists = habit.completions.includes(current.selectedDate);
-          return { ...habit, completions: exists ? habit.completions.filter((day) => day !== current.selectedDate) : [current.selectedDate, ...habit.completions] };
-        }),
-      }));
+      const nextDate = shiftMonth(state.selectedDate, Number(button.dataset.monthShift));
+      setState((current) => ensureDailyTasksForDate({ ...current, selectedDate: nextDate }, nextDate));
     });
   });
-
-  document.querySelectorAll("[data-select-date]").forEach((button) => {
-    button.addEventListener("click", () => setState((current) => ({ ...current, selectedDate: button.dataset.selectDate })));
+  document.querySelectorAll("[data-toggle-routine]").forEach((button) => {
+    button.addEventListener("click", () => toggleRoutine(button.dataset.toggleRoutine));
   });
-
-  document.querySelectorAll("[data-routine-time]").forEach((input) => {
-    input.addEventListener("change", () => updateRoutine(input.dataset.routineTime, { time: input.value }));
-  });
-  document.querySelectorAll("[data-routine-label]").forEach((input) => {
-    input.addEventListener("change", () => updateRoutine(input.dataset.routineLabel, { label: input.value }));
+  document.querySelectorAll("[data-routine-field]").forEach((input) => {
+    input.addEventListener("input", () => {
+      const [id, field] = input.dataset.routineField.split(":");
+      updateRoutineField(id, field, input.value);
+    });
   });
 
   document.querySelector("[data-pomodoro-toggle]").addEventListener("click", togglePomodoro);
@@ -548,14 +785,173 @@ function bindEvents() {
   document.querySelectorAll("[data-mood]").forEach((button) => button.addEventListener("click", () => updateJournal({ mood: button.dataset.mood })));
   document.querySelector("[data-export]").addEventListener("click", exportData);
   document.getElementById("import-file").addEventListener("change", importData);
+  document.querySelectorAll("[data-learning-field]").forEach((field) => {
+    field.addEventListener("input", () => updateLearningLog(field.dataset.learningField, field.value));
+  });
+  document.getElementById("water-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = new FormData(event.target);
+    addWater(Number(form.get("waterAmount")));
+  });
+  document.querySelectorAll("[data-water-quick]").forEach((button) => {
+    button.addEventListener("click", () => addWater(Number(button.dataset.waterQuick)));
+  });
+  document.querySelector("[data-water-reset]")?.addEventListener("click", resetWater);
+  document.querySelector("[data-water-reminder]")?.addEventListener("click", toggleWaterReminder);
+  document.querySelector("[data-water-goal]")?.addEventListener("input", (event) => updateWaterGoal(Number(event.target.value)));
+  document.querySelector("[data-health-workout]")?.addEventListener("click", toggleHealthWorkout);
+  document.querySelector("[data-weight]")?.addEventListener("input", (event) => updateWeight(event.target.value));
 }
 
 function updateTask(id, updater) {
   setState((current) => ({ ...current, tasks: current.tasks.map((task) => (task.id === id ? updater(task) : task)) }));
 }
 
-function updateRoutine(id, patch) {
-  setState((current) => ({ ...current, routines: current.routines.map((routine) => (routine.id === id ? { ...routine, ...patch } : routine)) }));
+function removeCategory(categoryName) {
+  if (!categoryName || state.categories.length <= 1) return;
+  const fallbackCategory = state.categories.find((category) => category !== categoryName) || "Completion Tasks";
+  setState((current) => ({
+    ...current,
+    categories: current.categories.filter((category) => category !== categoryName),
+    tasks: current.tasks.map((task) => (task.category === categoryName ? { ...task, category: fallbackCategory } : task)),
+    routines: current.routines.map((routine) => (routine.category === categoryName ? { ...routine, category: fallbackCategory } : routine)),
+  }));
+}
+
+function toggleRoutine(id) {
+  setState((current) => ({
+    ...current,
+    routines: current.routines.map((routine) => {
+      if (routine.id !== id) return routine;
+      const completions = routine.completions || [];
+      const exists = completions.includes(current.selectedDate);
+      return {
+        ...routine,
+        completions: exists ? completions.filter((day) => day !== current.selectedDate) : [current.selectedDate, ...completions],
+      };
+    }),
+  }));
+}
+
+function updateRoutineField(id, field, value) {
+  state = {
+    ...state,
+    routines: state.routines.map((routine) =>
+      routine.id === id
+        ? {
+            ...routine,
+            [field]: value,
+          }
+        : routine,
+    ),
+  };
+  save();
+}
+
+function updateLearningLog(field, value) {
+  const existing = state.learningLogs.find((item) => item.date === state.selectedDate) || {
+    date: state.selectedDate,
+    python: "",
+    systemDesign: "",
+    ai: "",
+    notes: "",
+  };
+  const next = { ...existing, [field]: value };
+  state = {
+    ...state,
+    learningLogs: [...state.learningLogs.filter((item) => item.date !== state.selectedDate), next],
+  };
+  save();
+}
+
+function addWater(amountMl) {
+  if (!Number.isFinite(amountMl) || amountMl <= 0) return;
+  const existing = state.waterLogs.find((item) => item.date === state.selectedDate) || { date: state.selectedDate, amountMl: 0 };
+  const next = { ...existing, amountMl: Math.max(0, existing.amountMl + amountMl) };
+  setState((current) => ({
+    ...current,
+    waterLogs: [...current.waterLogs.filter((item) => item.date !== current.selectedDate), next],
+  }));
+}
+
+function resetWater() {
+  setState((current) => ({
+    ...current,
+    waterLogs: [...current.waterLogs.filter((item) => item.date !== current.selectedDate), { date: current.selectedDate, amountMl: 0 }],
+  }));
+}
+
+function updateWaterGoal(goalMl) {
+  if (!Number.isFinite(goalMl) || goalMl <= 0) return;
+  state = {
+    ...state,
+    healthSettings: { ...(state.healthSettings || {}), waterGoalMl: goalMl },
+  };
+  save();
+}
+
+function updateHealthLog(patch) {
+  const existing = healthLogForDate(state.selectedDate);
+  const next = { ...existing, ...patch };
+  state = {
+    ...state,
+    healthLogs: [...state.healthLogs.filter((item) => item.date !== state.selectedDate), next],
+  };
+  save();
+  render();
+}
+
+function toggleHealthWorkout() {
+  const existing = healthLogForDate(state.selectedDate);
+  updateHealthLog({ workoutDone: !existing.workoutDone });
+}
+
+function updateWeight(weight) {
+  const existing = healthLogForDate(state.selectedDate);
+  state = {
+    ...state,
+    healthLogs: [...state.healthLogs.filter((item) => item.date !== state.selectedDate), { ...existing, weight }],
+  };
+  save();
+}
+
+function toggleWaterReminder() {
+  waterReminderEnabled = !waterReminderEnabled;
+  window.clearTimeout(waterReminderTimer);
+  waterReminderTimer = null;
+  if (waterReminderEnabled) {
+    playWaterChime();
+    scheduleWaterReminder();
+  }
+  render();
+}
+
+function scheduleWaterReminder() {
+  if (!waterReminderEnabled) return;
+  const now = new Date();
+  const nextHour = new Date(now);
+  nextHour.setHours(now.getHours() + 1, 0, 0, 0);
+  waterReminderTimer = window.setTimeout(() => {
+    const hour = new Date().getHours();
+    if (hour >= 7 && hour <= 22) playWaterChime();
+    scheduleWaterReminder();
+  }, nextHour.getTime() - now.getTime());
+}
+
+function playWaterChime() {
+  waterAudioContext = waterAudioContext || new AudioContext();
+  const oscillator = waterAudioContext.createOscillator();
+  const gain = waterAudioContext.createGain();
+  oscillator.type = "sine";
+  oscillator.frequency.setValueAtTime(740, waterAudioContext.currentTime);
+  oscillator.frequency.exponentialRampToValueAtTime(980, waterAudioContext.currentTime + 0.18);
+  gain.gain.setValueAtTime(0.0001, waterAudioContext.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.18, waterAudioContext.currentTime + 0.03);
+  gain.gain.exponentialRampToValueAtTime(0.0001, waterAudioContext.currentTime + 0.42);
+  oscillator.connect(gain);
+  gain.connect(waterAudioContext.destination);
+  oscillator.start();
+  oscillator.stop(waterAudioContext.currentTime + 0.45);
 }
 
 function reorderTasks(fromId, toId) {

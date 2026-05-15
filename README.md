@@ -8,9 +8,7 @@ Momentum is a modern, dependency-free productivity web app for planning the day,
 - Task checklist with categories, priority, duration, editing, deletion, completion, and drag reorder
 - Habit tracker with streaks and heatmap-style history
 - Monthly calendar and daily timeline
-- Smart daily planner with editable routine blocks
 - Mock AI productivity assistant with focus suggestions and weekly insights
-- Analytics dashboard for trends, category completion, learning hours, and workout frequency
 - Pomodoro timer
 - Daily journal and mood tracker
 - Export/import data as JSON
